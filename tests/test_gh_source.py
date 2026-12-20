@@ -29,6 +29,8 @@ class GhSourceTests(unittest.TestCase):
         self.repos.mkdir()
         self.env = os.environ.copy()
         self.env.update(HOME=str(self.home), GH_SOURCE_ROOT=str(self.repos))
+        # A caller's layout must not change where these tests look.
+        self.env.pop("GH_SOURCE_LAYOUT", None)
 
     def git(self, *args: str) -> None:
         subprocess.run(["git", *args], check=True, capture_output=True, text=True)
@@ -40,8 +42,8 @@ class GhSourceTests(unittest.TestCase):
         self.git("-C", str(checkout), "remote", "add", "origin", f"https://github.com/{identity}.git")
         return checkout.resolve()
 
-    def worktree(self, identity: str = "acme/tool") -> Path:
-        container = self.repos / identity.split("/", 1)[1]
+    def worktree(self, identity: str = "acme/tool", owner_folder: bool = False) -> Path:
+        container = self.repos / (identity if owner_folder else identity.split("/", 1)[1])
         checkout = container / "main"
         metadata = container / ".bare" / "worktrees" / "main"
         checkout.mkdir(parents=True)
@@ -263,6 +265,35 @@ exit 0
         pulls = [command for command in commands if " pull --ff-only" in command]
         self.assertEqual(pulls, [f"-C {checkout} pull --ff-only"])
 
+    def test_update_covers_every_root_of_one_repository(self) -> None:
+        # One repository key reached through two checkout roots, as owner
+        # folders that differ only in case do on a case-sensitive filesystem.
+        flat = self.regular()
+        owned = self.repos / "acme" / "tool"
+        self.git("init", "-q", "-b", "main", str(owned))
+        self.git("-C", str(owned), "remote", "add", "origin", "https://github.com/acme/tool.git")
+        self.write(flat / "first.zsh", ":\n")
+        self.write(owned / "second.zsh", ":\n")
+        bin_dir = self.base / "bin"
+        bin_dir.mkdir()
+        log = self.base / "git.log"
+        fake_git = bin_dir / "git"
+        self.write(fake_git, """#!/bin/sh
+printf '%s\\n' "$*" >> "$GH_SOURCE_TEST_GIT_LOG"
+exit 0
+""")
+        fake_git.chmod(0o755)
+        self.env["PATH"] = f"{bin_dir}{os.pathsep}{self.env['PATH']}"
+        self.env["GH_SOURCE_TEST_GIT_LOG"] = str(log)
+        result = self.zsh("""
+            gh_source acme/tool/first.zsh || exit
+            GH_SOURCE_LAYOUT=owner gh_source acme/tool/second.zsh || exit
+            gh_source --update
+        """)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pulls = sorted(command for command in log.read_text().splitlines() if " pull --ff-only" in command)
+        self.assertEqual(pulls, sorted(f"-C {root} pull --ff-only" for root in (flat, owned.resolve())))
+
     def test_defines_only_gh_source(self) -> None:
         self.assert_zsh("""
             [[ $(whence -w gh_source) == 'gh_source: function' ]] || exit
@@ -368,6 +399,48 @@ exit 0
         self.assert_zsh("""
             gh_source acme/tool/plugin.zsh || exit
             [[ -d $GH_SOURCE_ROOT/tool/.git && $TEST_CLONED == 1 ]]
+        """)
+
+    def test_owner_layout_clones_into_owner_folder(self) -> None:
+        self.install_clone_stub()
+        self.env["GH_SOURCE_LAYOUT"] = "owner"
+        self.assert_zsh("""
+            gh_source acme/tool/plugin.zsh || exit
+            [[ -d $GH_SOURCE_ROOT/acme/tool/.git && ! -e $GH_SOURCE_ROOT/tool && $TEST_CLONED == 1 ]]
+        """)
+
+    def test_other_layout_values_keep_flat_path(self) -> None:
+        self.install_clone_stub()
+        self.env["GH_SOURCE_LAYOUT"] = "nested"
+        self.assert_zsh("""
+            gh_source acme/tool/plugin.zsh || exit
+            [[ -d $GH_SOURCE_ROOT/tool/.git && ! -e $GH_SOURCE_ROOT/acme ]]
+        """)
+
+    def test_owner_layout_keeps_owner_spelling(self) -> None:
+        self.install_clone_stub()
+        self.env["GH_SOURCE_LAYOUT"] = "owner"
+        self.assert_zsh("""
+            gh_source Acme/tool/plugin.zsh || exit
+            [[ ${(j: :)$(print -rl -- $GH_SOURCE_ROOT/*(N:t))} == Acme ]]
+        """)
+
+    def test_owner_layout_resolves_worktree_container(self) -> None:
+        checkout = self.worktree(owner_folder=True)
+        self.write(checkout / "plugin.zsh", "typeset -g TEST_CONTAINER=1\n")
+        self.env["GH_SOURCE_LAYOUT"] = "owner"
+        expected = shlex.quote(str(checkout))
+        self.assert_zsh(f"""
+            gh_source acme/tool/plugin.zsh || exit
+            [[ $TEST_CONTAINER == 1 && ${{GH_SOURCE_REPOSITORY_CHECKOUTS[acme/tool]}} == {expected} ]]
+        """)
+
+    def test_failed_owner_clone_removes_new_owner_folder(self) -> None:
+        self.install_clone_stub()
+        self.env.update(GH_SOURCE_LAYOUT="owner", TEST_REMOTE=str(self.base / "missing.git"))
+        self.assert_zsh("""
+            if gh_source acme/tool/plugin.zsh 2>/dev/null; then exit 1; fi
+            [[ ! -e $GH_SOURCE_ROOT/acme ]]
         """)
 
     def test_fpath_prepends_and_path_appends(self) -> None:

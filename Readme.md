@@ -89,14 +89,20 @@ Repositories default to:
 $GH_SOURCE_ROOT/<repo>
 ```
 
-`GH_SOURCE_ROOT` defaults to `$HOME/Github`.
+`GH_SOURCE_ROOT` defaults to `$HOME/Github`. Set `GH_SOURCE_LAYOUT=owner` to keep
+repositories in owner folders instead:
+
+```text
+$GH_SOURCE_ROOT/<owner>/<repo>
+```
 
 Missing repositories always clone normally. Existing worktree containers resolve automatically through `.bare/HEAD`, with `main/` as fallback.
 
 To convert a cloned repository to the nested layout, use dedicated worktree tooling:
 
 ```zsh
-"$DOTFILES/bin/wt-migrate" --yes "$HOME/Github/<repo>"
+"$DOTFILES/bin/wt-migrate" --yes "$HOME/Github/<repo>"          # flat layout
+"$DOTFILES/bin/wt-migrate" --yes "$HOME/Github/<owner>/<repo>"  # GH_SOURCE_LAYOUT=owner
 ```
 
 The next `gh_source` call automatically uses the primary worktree. gh-source does not create `_shared/`, convert repositories, or select arbitrary worktrees.
