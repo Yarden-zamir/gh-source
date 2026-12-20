@@ -42,8 +42,8 @@ class GhSourceTests(unittest.TestCase):
         self.git("-C", str(checkout), "remote", "add", "origin", f"https://github.com/{identity}.git")
         return checkout.resolve()
 
-    def worktree(self, identity: str = "acme/tool") -> Path:
-        container = self.repos / identity.split("/", 1)[1]
+    def worktree(self, identity: str = "acme/tool", owner_folder: bool = False) -> Path:
+        container = self.repos / (identity if owner_folder else identity.split("/", 1)[1])
         checkout = container / "main"
         metadata = container / ".bare" / "worktrees" / "main"
         checkout.mkdir(parents=True)
@@ -407,6 +407,40 @@ exit 0
         self.assert_zsh("""
             gh_source acme/tool/plugin.zsh || exit
             [[ -d $GH_SOURCE_ROOT/acme/tool/.git && ! -e $GH_SOURCE_ROOT/tool && $TEST_CLONED == 1 ]]
+        """)
+
+    def test_other_layout_values_keep_flat_path(self) -> None:
+        self.install_clone_stub()
+        self.env["GH_SOURCE_LAYOUT"] = "nested"
+        self.assert_zsh("""
+            gh_source acme/tool/plugin.zsh || exit
+            [[ -d $GH_SOURCE_ROOT/tool/.git && ! -e $GH_SOURCE_ROOT/acme ]]
+        """)
+
+    def test_owner_layout_keeps_owner_spelling(self) -> None:
+        self.install_clone_stub()
+        self.env["GH_SOURCE_LAYOUT"] = "owner"
+        self.assert_zsh("""
+            gh_source Acme/tool/plugin.zsh || exit
+            [[ ${(j: :)$(print -rl -- $GH_SOURCE_ROOT/*(N:t))} == Acme ]]
+        """)
+
+    def test_owner_layout_resolves_worktree_container(self) -> None:
+        checkout = self.worktree(owner_folder=True)
+        self.write(checkout / "plugin.zsh", "typeset -g TEST_CONTAINER=1\n")
+        self.env["GH_SOURCE_LAYOUT"] = "owner"
+        expected = shlex.quote(str(checkout))
+        self.assert_zsh(f"""
+            gh_source acme/tool/plugin.zsh || exit
+            [[ $TEST_CONTAINER == 1 && ${{GH_SOURCE_REPOSITORY_CHECKOUTS[acme/tool]}} == {expected} ]]
+        """)
+
+    def test_failed_owner_clone_removes_new_owner_folder(self) -> None:
+        self.install_clone_stub()
+        self.env.update(GH_SOURCE_LAYOUT="owner", TEST_REMOTE=str(self.base / "missing.git"))
+        self.assert_zsh("""
+            if gh_source acme/tool/plugin.zsh 2>/dev/null; then exit 1; fi
+            [[ ! -e $GH_SOURCE_ROOT/acme ]]
         """)
 
     def test_fpath_prepends_and_path_appends(self) -> None:

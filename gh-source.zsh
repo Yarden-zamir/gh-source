@@ -146,24 +146,35 @@ _gh_source_validate_checkout_origin() {
 
 _gh_source_clone_repository() {
   builtin emulate -L zsh
-  local repository_identity=$1 storage_path=$2
+  local repository_identity=$1 storage_path=$2 parent_created=0
   [[ ! -e $storage_path ]] || return 0
   command -v gh >/dev/null 2>&1 || {
     _gh_source_error 'gh is required to clone repositories'
     return 1
   }
+  [[ -d ${storage_path:h} ]] || parent_created=1
   command mkdir -p -- "${storage_path:h}" || return 1
   print -u2 -r -- "Cloning $repository_identity to $storage_path"
   command gh repo clone "$repository_identity" "$storage_path" >&2 || {
-    command rm -rf -- "$storage_path"
+    _gh_source_discard_clone "$storage_path" $parent_created
     _gh_source_error "failed to clone $repository_identity"
     return 1
   }
   [[ -e $storage_path/.git ]] || {
-    command rm -rf -- "$storage_path"
+    _gh_source_discard_clone "$storage_path" $parent_created
     _gh_source_error "clone did not create a checkout at $storage_path"
     return 1
   }
+}
+
+# Removes a failed clone, and the owner folder when this clone created it.
+_gh_source_discard_clone() {
+  builtin emulate -L zsh
+  command rm -rf -- "$1"
+  if (( $2 )); then
+    command rmdir -- "${1:h}" 2>/dev/null
+  fi
+  return 0
 }
 
 _gh_source_find_checkout_candidates() {
@@ -383,14 +394,11 @@ _gh_source_activation_is_loaded() {
 _gh_source_update() {
   builtin emulate -L zsh
   local checkout_root changes update_status=0
-  local -A updated_roots
   command -v git >/dev/null 2>&1 || {
     _gh_source_error 'git is required to update repositories'
     return 1
   }
   for checkout_root in "${(@k)GH_SOURCE_ACTIVATED_CHECKOUT_ROOTS}"; do
-    [[ -n ${updated_roots[$checkout_root]-} ]] && continue
-    updated_roots[$checkout_root]=1
     changes=$(command git -C "$checkout_root" status --porcelain --untracked-files=normal 2>&1) || {
       print -u2 -r -- "gh-source: cannot inspect $checkout_root: $changes"
       update_status=1
