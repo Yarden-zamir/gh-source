@@ -258,6 +258,8 @@ _gh_source_prepare_activation() {
   fi
   _ghs_storage_root=${_ghs_storage_root:A}
   storage_path=$_ghs_storage_root/$repository
+  # GH_SOURCE_LAYOUT=owner keeps repositories in owner folders, as the spec spells them.
+  [[ ${GH_SOURCE_LAYOUT-} != owner ]] || storage_path=$_ghs_storage_root/$owner/$repository
   _gh_source_clone_repository "$_ghs_repository_identity" "$storage_path" || return 1
   _gh_source_find_checkout_candidates "$storage_path"
   checkout_candidates=("${reply[@]}")

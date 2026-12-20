@@ -370,6 +370,14 @@ exit 0
             [[ -d $GH_SOURCE_ROOT/tool/.git && $TEST_CLONED == 1 ]]
         """)
 
+    def test_owner_layout_clones_into_owner_folder(self) -> None:
+        self.install_clone_stub()
+        self.env["GH_SOURCE_LAYOUT"] = "owner"
+        self.assert_zsh("""
+            gh_source acme/tool/plugin.zsh || exit
+            [[ -d $GH_SOURCE_ROOT/acme/tool/.git && ! -e $GH_SOURCE_ROOT/tool && $TEST_CLONED == 1 ]]
+        """)
+
     def test_fpath_prepends_and_path_appends(self) -> None:
         checkout = self.regular()
         (checkout / "bin").mkdir()
