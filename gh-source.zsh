@@ -5,6 +5,9 @@ fi
 
 typeset -ga GH_SOURCE_LOADED_SOURCE_ORDER
 typeset -gA GH_SOURCE_LOADED_SOURCES GH_SOURCE_REPOSITORY_CHECKOUTS GH_SOURCE_VALIDATED_CHECKOUTS
+# Every checkout root an activation used. Owner folders that differ only in case are
+# separate checkouts on a case-sensitive filesystem but share one repository key.
+typeset -gA GH_SOURCE_ACTIVATED_CHECKOUT_ROOTS
 
 _gh_source_error() {
   print -u2 -r -- "gh-source: $*"
@@ -385,7 +388,7 @@ _gh_source_update() {
     _gh_source_error 'git is required to update repositories'
     return 1
   }
-  for checkout_root in "${(@v)GH_SOURCE_REPOSITORY_CHECKOUTS}"; do
+  for checkout_root in "${(@k)GH_SOURCE_ACTIVATED_CHECKOUT_ROOTS}"; do
     [[ -n ${updated_roots[$checkout_root]-} ]] && continue
     updated_roots[$checkout_root]=1
     changes=$(command git -C "$checkout_root" status --porcelain --untracked-files=normal 2>&1) || {
@@ -531,6 +534,7 @@ gh_source() {
     GH_SOURCE_LOADED_SOURCES[$_ghs_source_key]=$_ghs_checkout_root/$_ghs_source_file
   done
   GH_SOURCE_REPOSITORY_CHECKOUTS[$_ghs_repository_key]=${_ghs_checkout_root:A}
+  GH_SOURCE_ACTIVATED_CHECKOUT_ROOTS[${_ghs_checkout_root:A}]=1
 }
 
 () {

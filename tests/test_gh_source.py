@@ -29,6 +29,8 @@ class GhSourceTests(unittest.TestCase):
         self.repos.mkdir()
         self.env = os.environ.copy()
         self.env.update(HOME=str(self.home), GH_SOURCE_ROOT=str(self.repos))
+        # A caller's layout must not change where these tests look.
+        self.env.pop("GH_SOURCE_LAYOUT", None)
 
     def git(self, *args: str) -> None:
         subprocess.run(["git", *args], check=True, capture_output=True, text=True)
@@ -262,6 +264,35 @@ exit 0
         commands = log.read_text().splitlines()
         pulls = [command for command in commands if " pull --ff-only" in command]
         self.assertEqual(pulls, [f"-C {checkout} pull --ff-only"])
+
+    def test_update_covers_every_root_of_one_repository(self) -> None:
+        # One repository key reached through two checkout roots, as owner
+        # folders that differ only in case do on a case-sensitive filesystem.
+        flat = self.regular()
+        owned = self.repos / "acme" / "tool"
+        self.git("init", "-q", "-b", "main", str(owned))
+        self.git("-C", str(owned), "remote", "add", "origin", "https://github.com/acme/tool.git")
+        self.write(flat / "first.zsh", ":\n")
+        self.write(owned / "second.zsh", ":\n")
+        bin_dir = self.base / "bin"
+        bin_dir.mkdir()
+        log = self.base / "git.log"
+        fake_git = bin_dir / "git"
+        self.write(fake_git, """#!/bin/sh
+printf '%s\\n' "$*" >> "$GH_SOURCE_TEST_GIT_LOG"
+exit 0
+""")
+        fake_git.chmod(0o755)
+        self.env["PATH"] = f"{bin_dir}{os.pathsep}{self.env['PATH']}"
+        self.env["GH_SOURCE_TEST_GIT_LOG"] = str(log)
+        result = self.zsh("""
+            gh_source acme/tool/first.zsh || exit
+            GH_SOURCE_LAYOUT=owner gh_source acme/tool/second.zsh || exit
+            gh_source --update
+        """)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pulls = sorted(command for command in log.read_text().splitlines() if " pull --ff-only" in command)
+        self.assertEqual(pulls, sorted(f"-C {root} pull --ff-only" for root in (flat, owned.resolve())))
 
     def test_defines_only_gh_source(self) -> None:
         self.assert_zsh("""

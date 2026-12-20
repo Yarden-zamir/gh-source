@@ -101,7 +101,8 @@ Missing repositories always clone normally. Existing worktree containers resolve
 To convert a cloned repository to the nested layout, use dedicated worktree tooling:
 
 ```zsh
-"$DOTFILES/bin/wt-migrate" --yes "$HOME/Github/<repo>"
+"$DOTFILES/bin/wt-migrate" --yes "$HOME/Github/<repo>"          # flat layout
+"$DOTFILES/bin/wt-migrate" --yes "$HOME/Github/<owner>/<repo>"  # GH_SOURCE_LAYOUT=owner
 ```
 
 The next `gh_source` call automatically uses the primary worktree. gh-source does not create `_shared/`, convert repositories, or select arbitrary worktrees.

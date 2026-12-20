@@ -67,7 +67,8 @@ Build argv runs from the checkout and is never implicitly evaluated.
 New repositories clone normally. Convert them separately when needed:
 
 ```zsh
-"$DOTFILES/bin/wt-migrate" --yes "$HOME/Github/<repo>"
+"$DOTFILES/bin/wt-migrate" --yes "$HOME/Github/<repo>"          # flat layout
+"$DOTFILES/bin/wt-migrate" --yes "$HOME/Github/<owner>/<repo>"  # GH_SOURCE_LAYOUT=owner
 ```
 
 Existing `.bare/` containers and primary worktrees continue to resolve automatically.
